@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 
 APP_NAME = "Camera Auto Brightness"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 COLORS = {
     "bg": "#0f1115",
@@ -135,6 +135,7 @@ class AutoBrightnessApp:
         self.last_update = "Not measured yet"
         self.controls_open = False
         self.settings_open = False
+        self.ui_root: tk.Tk | None = None
         self.icon = pystray.Icon(APP_NAME, make_icon(self.settings.enabled), APP_NAME)
         self.icon.menu = self.build_menu()
 
@@ -160,11 +161,12 @@ class AutoBrightnessApp:
             if self.controls_open:
                 return
             self.controls_open = True
-        threading.Thread(target=self._controls_window, daemon=True).start()
+        if self.ui_root is not None:
+            self.ui_root.after(0, self._controls_window)
 
     def _controls_window(self) -> None:
         try:
-            root = tk.Tk()
+            root = tk.Toplevel(self.ui_root)
             root.title(APP_NAME)
             root.resizable(False, False)
             root.attributes("-topmost", True)
@@ -224,20 +226,23 @@ class AutoBrightnessApp:
             tk.Button(buttons, text="Measure now", command=self.adjust_now, bg=COLORS["surface_2"], fg=COLORS["text"], activebackground=COLORS["border"], activeforeground=COLORS["text"], relief="flat", pady=8, cursor="hand2", borderwidth=0).pack(side="left", expand=True, fill="x", padx=(0, 6))
 
             def show_settings() -> None:
-                root.destroy()
+                close()
                 self.open_settings()
 
             tk.Button(buttons, text="Settings", command=show_settings, bg=COLORS["surface_2"], fg=COLORS["text"], activebackground=COLORS["border"], activeforeground=COLORS["text"], relief="flat", pady=8, cursor="hand2", borderwidth=0).pack(side="left", expand=True, fill="x", padx=(6, 0))
             tk.Label(panel, text="PRIVATE BY DESIGN", bg=COLORS["bg"], fg=COLORS["muted"], font=("Segoe UI Semibold", 7)).pack(anchor="w", pady=(18, 3))
             tk.Label(panel, text="Frames are processed in memory and never saved or uploaded.", bg=COLORS["bg"], fg=COLORS["muted"], font=("Segoe UI", 8), wraplength=330, justify="left").pack(anchor="w")
 
-            root.protocol("WM_DELETE_WINDOW", root.destroy)
-            root.bind("<Escape>", lambda _: root.destroy())
+            def close() -> None:
+                with self.lock:
+                    self.controls_open = False
+                root.destroy()
+
+            root.protocol("WM_DELETE_WINDOW", close)
+            root.bind("<Escape>", lambda _: close())
             refresh()
-            root.mainloop()
         except Exception as exc:
             log(f"Controls window failed: {exc}")
-        finally:
             with self.lock:
                 self.controls_open = False
 
@@ -333,11 +338,12 @@ class AutoBrightnessApp:
             if self.settings_open:
                 return
             self.settings_open = True
-        threading.Thread(target=self._settings_window, daemon=True).start()
+        if self.ui_root is not None:
+            self.ui_root.after(0, self._settings_window)
 
     def _settings_window(self) -> None:
         try:
-            root = tk.Tk()
+            root = tk.Toplevel(self.ui_root)
             root.title(f"{APP_NAME} - Settings")
             root.geometry("480x555")
             root.resizable(False, False)
@@ -380,6 +386,8 @@ class AutoBrightnessApp:
             tk.Label(frame, text="The camera privacy indicator may briefly turn on during each reading.", bg=COLORS["bg"], fg=COLORS["muted"], font=("Segoe UI", 8)).pack(anchor="w")
 
             def close() -> None:
+                with self.lock:
+                    self.settings_open = False
                 root.destroy()
 
             def save() -> None:
@@ -407,10 +415,8 @@ class AutoBrightnessApp:
             tk.Button(buttons, text="Save changes", command=save, bg=COLORS["accent"], fg="#111318", activebackground=COLORS["accent_hover"], relief="flat", padx=18, pady=8, font=("Segoe UI Semibold", 9)).pack(side="right")
             root.protocol("WM_DELETE_WINDOW", close)
             root.bind("<Escape>", lambda _: close())
-            root.mainloop()
         except Exception as exc:
             log(f"Settings window failed: {exc}")
-        finally:
             with self.lock:
                 self.settings_open = False
 
@@ -418,6 +424,8 @@ class AutoBrightnessApp:
         self.stop_event.set()
         self.wake_event.set()
         self.icon.stop()
+        if self.ui_root is not None:
+            self.ui_root.after(0, self.ui_root.destroy)
 
     def run(self) -> None:
         if self.settings.start_with_windows and not startup_is_enabled():
@@ -425,8 +433,11 @@ class AutoBrightnessApp:
                 set_startup(True)
             except Exception as exc:
                 log(f"Initial startup registration failed: {exc}")
+        self.ui_root = tk.Tk()
+        self.ui_root.withdraw()
+        self.icon.run_detached()
         threading.Thread(target=self.worker, daemon=True).start()
-        self.icon.run()
+        self.ui_root.mainloop()
 
 
 if __name__ == "__main__":
