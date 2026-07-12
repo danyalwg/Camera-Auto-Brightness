@@ -1,0 +1,10 @@
+.venv/
+build/
+dist/
+*.spec
+__pycache__/
+*.py[cod]
+*.log
+.idea/
+.vscode/
+Thumbs.db

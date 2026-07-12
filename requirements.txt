@@ -1,0 +1,5 @@
+opencv-python==4.10.0.84
+Pillow==11.0.0
+pystray==0.19.5
+screen-brightness-control==0.24.2
+pyinstaller==6.11.1
